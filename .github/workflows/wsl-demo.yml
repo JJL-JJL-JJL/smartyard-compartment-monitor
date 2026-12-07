@@ -1,0 +1,57 @@
+name: Build and run the WSL demo
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ubuntu-rootfs:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Prepare a Jammy ROS Humble root filesystem
+        run: |
+          docker pull ros:humble-ros-base-jammy
+          docker run --name rootfs ros:humble-ros-base-jammy bash -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get -o Dir::Etc::sourceparts=- update
+            apt-get -o Dir::Etc::sourceparts=- install -y --no-install-recommends xvfb xterm xdotool x11-apps imagemagick xfonts-base xauth
+            command -v colcon
+            apt-get clean
+            rm -rf /var/lib/apt/lists/*
+          '
+          docker export rootfs | gzip -1 > jammy.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jammy-rootfs
+          path: jammy.tar.gz
+          retention-days: 1
+          compression-level: 0
+  wsl-demo:
+    needs: ubuntu-rootfs
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: jammy-rootfs
+          path: runtime
+      - name: Import the distribution and run the terminal demonstration
+        shell: pwsh
+        run: |
+          $rootfs = (Resolve-Path runtime/jammy.tar.gz).Path
+          $install = Join-Path $env:RUNNER_TEMP 'yard-ubuntu'
+          wsl --import YardHumble $install $rootfs --version 2
+          if ($LASTEXITCODE -ne 0) {
+            wsl --import YardHumble $install $rootfs --version 1
+            if ($LASTEXITCODE -ne 0) { throw 'WSL import failed' }
+          }
+          wsl --list --verbose
+          wsl -d YardHumble -- bash -c 'set -e; cp -r src /root/yard_src; mkdir -p /root/yard_ws/src; cp -r /root/yard_src/. /root/yard_ws/src/; mkdir -p evidence; export YARD_EVIDENCE="$(pwd)/evidence"; xvfb-run -a -s "-screen 0 1400x900x24" bash scripts/capture-demo.sh'
+          if ($LASTEXITCODE -ne 0) { throw 'ROS 2 demonstration failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terminal-captures
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 3
