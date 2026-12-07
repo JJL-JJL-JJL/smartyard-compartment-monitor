@@ -6,7 +6,6 @@ cd /root/yard_ws
 mkdir -p "$YARD_EVIDENCE"
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=47 TERM=xterm
 export RCUTILS_COLORIZED_OUTPUT=0 PYTHONUNBUFFERED=1 LC_ALL=C.UTF-8
-source /opt/ros/humble/setup.bash || exit 1
 
 terminal() {
     local id="$1" command="$2"

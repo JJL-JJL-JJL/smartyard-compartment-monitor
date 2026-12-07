@@ -1,10 +1,17 @@
 name: Build and run the WSL demo
 on:
   workflow_dispatch:
+    inputs:
+      rootfs_run:
+        description: 'Optional run ID of an unexpired jammy-rootfs artifact'
+        required: false
+        type: string
 permissions:
   contents: read
+  actions: read
 jobs:
   ubuntu-rootfs:
+    if: inputs.rootfs_run == ''
     runs-on: ubuntu-24.04
     steps:
       - name: Prepare a Jammy ROS Humble root filesystem
@@ -27,6 +34,7 @@ jobs:
           compression-level: 0
   wsl-demo:
     needs: ubuntu-rootfs
+    if: ${{ !cancelled() && (needs.ubuntu-rootfs.result == 'success' || inputs.rootfs_run != '') }}
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -35,6 +43,8 @@ jobs:
         with:
           name: jammy-rootfs
           path: runtime
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.rootfs_run || github.run_id }}
       - name: Import the distribution and run the terminal demonstration
         shell: pwsh
         run: |
@@ -46,7 +56,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'WSL import failed' }
           }
           wsl --list --verbose
-          wsl -d YardHumble -- bash -c 'set -e; cp -r src /root/yard_src; mkdir -p /root/yard_ws/src; cp -r /root/yard_src/. /root/yard_ws/src/; mkdir -p evidence; export YARD_EVIDENCE="$(pwd)/evidence"; xvfb-run -a -s "-screen 0 1400x900x24" bash scripts/capture-demo.sh'
+          wsl -d YardHumble -- bash scripts/run-wsl.sh
           if ($LASTEXITCODE -ne 0) { throw 'ROS 2 demonstration failed' }
       - uses: actions/upload-artifact@v4
         if: always()
